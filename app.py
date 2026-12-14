@@ -1,0 +1,179 @@
+from pathlib import Path
+import streamlit as st
+import pandas as pd
+import numpy as np
+import altair as alt
+import analysis as a
+
+st.set_page_config(page_title='StatLab · 통계 실습실',page_icon='📊')
+st.markdown("""<style>
+.block-container{max-width:1030px;padding-top:3.8rem}
+.banner{background:linear-gradient(115deg,#103149,#0b5e60);color:white;border-radius:20px;padding:24px 28px;display:flex;align-items:center;justify-content:space-between}
+.banner b{font-size:clamp(23px,4vw,34px);letter-spacing:-1px}
+.banner small{display:block;color:#89edce;letter-spacing:3px;font-weight:bold;margin-bottom:5px}
+.banner svg{width:28%;min-width:84px;max-width:170px}
+.cards{display:grid;grid-template-columns:repeat(3,1fr);gap:8px}
+.cards div{background:#edf6f4;padding:14px;border-radius:13px;color:#30605b;font-size:14px}
+.cards b{display:block;font-size:clamp(16px,3vw,26px);color:#103748;overflow-wrap:anywhere}
+</style><div class="banner"><div><small>STATLAB</small><b>통계 실습실</b><br>변수 간 관계 탐색</div>
+<svg viewBox="0 0 160 76"><path stroke="#ffffff35" d="M0 16H160M0 38H160M0 60H160"/>
+<path stroke="#6fe2c0" stroke-width="3" fill="none" d="M5 68L155 6"/>
+<path stroke="#fff" stroke-width="8" stroke-linecap="round" d="M16 52h0M41 61h0M58 35h0M83 43h0M98 20h0M126 29h0M143 9h0"/></svg></div>""",unsafe_allow_html=True)
+
+
+def cards(*pairs):
+    st.markdown('<section class="cards">'+''.join(f'<div>{k}<b>{v}</b></div>' for k,v in pairs)+'</section>',unsafe_allow_html=True)
+
+
+def table(data):
+    t = data.copy()
+    for col in t.select_dtypes('float'):
+        t[col] = t[col].map(lambda x: '—' if pd.isna(x) else
+                            ('<0.000001' if col.endswith('p') and x<1e-6 else
+                             (f'{x:.6f}' if col.endswith('p') else f'{x:.4f}')))
+    st.dataframe(t,hide_index=True,width='stretch',height='content' if len(t)<10 else 355)
+
+
+def pick(label,options,default,i=0):
+    return st.selectbox(label,options,index=options.index(default) if default in options else min(i,len(options)-1),key=str(k)+label)
+
+
+def chart(c):
+    st.altair_chart(c.properties(height=255).configure_axis(gridColor='#e4edee'),width='stretch')
+
+
+def verdict(p):
+    return '통계적으로 유의합니다.' if p<.05 else '통계적으로 유의하다고 보기 어렵습니다.'
+
+
+sample = Path(__file__).with_name('sample.xlsx')
+with st.expander('데이터 선택  ·  엑셀 / CSV 업로드 및 미리보기',expanded=False):
+    st.caption('파일은 분석을 위해 서버로 전송됩니다. 익명 연습 자료만 사용하세요. 파일이 없으면 기준 데이터를 사용합니다.')
+    file = st.file_uploader('데이터 파일',type=['xlsx','xls','csv'])
+    try:
+        if file and file.name.lower().endswith('.csv'):
+            try:
+                df = pd.read_csv(file)
+            except UnicodeDecodeError:
+                file.seek(0)
+                df = pd.read_csv(file,encoding='cp949')
+        else:
+            df = pd.read_excel(file or sample)
+        df.columns = df.columns.astype(str).str.strip()
+        if df.empty or not df.columns.is_unique:
+            raise ValueError()
+        df = df.replace([np.inf,-np.inf],np.nan)
+    except Exception:
+        st.error('파일을 읽지 못했습니다. 첫 행에 서로 다른 열 이름을 넣고 Excel 또는 쉼표 구분 CSV로 다시 저장하세요.')
+        st.stop()
+    st.dataframe(df.head(20),hide_index=True)
+    st.download_button('기준 엑셀 내려받기',sample.read_bytes(),'sample.xlsx')
+
+st.caption(f"●　{file.name if file else '기준 데이터'}　 /　{len(df):,}행　 {len(df.columns)}열　 ·　 결측 {df.isna().sum().sum()}개")
+names = ['기초통계','단순회귀','다중회귀','일원분산분석','이원분산분석','매개효과','조절효과']
+k = names.index(st.selectbox('분석 방법',names))
+num = df.select_dtypes('number').columns.tolist()
+cols = list(df)
+teal = '#008876'
+
+
+def run():
+    if not k:
+        v = pick('살펴볼 변수',cols,'score')
+        s = df[v].dropna()
+        a.check(len(s),'값이 비어 있습니다. 다른 열을 선택해 주세요.')
+        if v in num:
+            cards(('유효 표본',len(s)),('평균',f'{s.mean():.3f}'),('표준편차',f'{s.std():.3f}' if len(s)>1 else '—'))
+            st.subheader('값의 분포')
+            chart(alt.Chart(pd.DataFrame({'값':s})).mark_bar(color=teal,cornerRadiusTopLeft=4,cornerRadiusTopRight=4).encode(x=alt.X('값:Q',bin=alt.Bin(maxbins=16),title=v),y=alt.Y('count()',title='빈도'),tooltip=['count()']))
+            more = st.multiselect('함께 요약할 숫자 열',[c for c in num if c!=v])
+            summary = a.descriptive_statistics(df,[v]+more)
+            summary['범위'] = summary['최대값']-summary['최소값']
+            table(summary.set_index('변수').T.rename_axis('통계량').reset_index())
+        else:
+            st.caption(f'유효 {len(s)}개 · 결측 {df[v].isna().sum()}개')
+        freq = s.astype(str).value_counts().rename_axis('값').reset_index(name='빈도')
+        freq['비율(%)'] = freq['빈도']/len(s)*100
+        st.subheader('빈도와 비율')
+        if v not in num:
+            chart(alt.Chart(freq.head(20)).mark_bar(color=teal).encode(x='빈도:Q',y=alt.Y('값:N',sort='-x')))
+            st.caption('그래프는 빈도 상위 20개 값까지 표시합니다.')
+        table(freq)
+        return
+    a.check(num,'숫자형 열이 없습니다. 단위나 문자를 제거하세요.')
+    y = pick('결과변수 Y',num,['','score','score','anova_score','anova_score','med_y','mod_y'][k])
+    pool = [c for c in num if c!=y]
+    if k in [3,4]:
+        factors = [c for c in cols if c!=y]
+        a.check(len(factors)>=k-2,'집단을 구분할 열이 부족합니다.')
+        xs = [pick('집단 요인 A',factors,'method')]
+        if k==4:
+            xs.append(pick('집단 요인 B',[c for c in factors if c not in xs],'grade'))
+    elif k==2:
+        defaults = [c for c in ['study_time','pre_score'] if c in pool]
+        xs = st.multiselect('설명변수 X · 2개 이상',pool,default=defaults if len(defaults)==2 else pool[:2])
+        a.check(len(xs)>=2,'숫자형 설명변수를 2개 이상 선택하세요.')
+    else:
+        a.check(len(pool)>=(1 if k==1 else 2),'서로 다른 숫자형 열이 더 필요합니다.')
+        xs = [pick('설명변수 X',pool,{1:'study_time',5:'med_x',6:'mod_x'}[k])]
+        if k>4:
+            xs.append(pick('매개변수 M' if k==5 else '조절변수 W',[c for c in pool if c not in xs],'med_m' if k==5 else 'mod_w'))
+    d = df[[y]+xs].dropna()
+    st.caption(f'분석 {len(d)}행  ·  선택한 열에 결측이 있는 {len(df)-len(d)}행 제외  ·  유의수준 5%')
+    a.check(d[y].nunique()>1,'결과변수에 서로 다른 값이 두 개 이상 필요합니다.')
+    if k in [3,4]:
+        g,t = a.anova(d,k==4)
+        st.subheader('집단별 평균')
+        chart(alt.Chart(g).mark_line(point=True).encode(x='A:N',y=alt.Y('mean:Q',title=y,scale=alt.Scale(zero=False)),color='B:N',tooltip=['A','B','mean']) if k==4 else alt.Chart(g).mark_bar(color=teal).encode(x='A:N',y=alt.Y('mean:Q',title=y),tooltip=['A','mean']))
+        table(g.rename(columns={'size':'n','mean':'평균','std':'표준편차'}))
+        st.subheader('분산분석표 · Type II')
+        table(t.rename_axis('요인').reset_index())
+        if k==3:
+            st.write('집단 간 평균 차이는 '+verdict(t.p.iloc[0]))
+            st.subheader('Tukey HSD 사후비교')
+            table(a.tukey(d))
+        else:
+            st.write('두 요인의 상호작용은 '+verdict(t.p.iloc[2]))
+            if t.p.iloc[2]<.05:
+                st.warning('A에 따른 평균 차이가 B 수준마다 다릅니다. 주효과만으로 결론을 내리지 말고 각 선을 비교하세요.')
+        return
+    if k==5:
+        paths,ab = a.mediation(d)
+        cards(('경로 a',f'{paths.B[0]:.4f}'),('경로 b',f'{paths.B[1]:.4f}'),('간접효과 ab',f'{ab:.4f}'))
+        table(paths)
+        st.write(f'X가 1 증가할 때 M을 거치는 Y의 추정 변화량은 {ab:.4f}입니다.')
+        st.info('간접효과는 점추정치입니다. 개별 경로의 p값으로 간접효과의 유의성이나 인과관계를 판단할 수 없습니다.')
+        return
+    if k==6:
+        m,slopes = a.moderation(d)
+        xs = xs+['X × W']
+    else:
+        m = a.fit(d[y],d[xs])
+    cards(('R²',f'{m.rsquared:.4f}'),('수정 R²',f'{m.rsquared_adj:.4f}'),('모형 F',f'{m.fvalue:.3f}'))
+    st.code(f'{y} = {m.params.iloc[0]:.4f}'+''.join(f' {b:+.4f} × ({v})' for v,b in zip(xs,m.params.iloc[1:])),language=None,wrap_lines=True)
+    table(a.coefficients(m,xs))
+    if k==6:
+        st.write('X와 W의 상호작용은 '+verdict(m.pvalues.iloc[-1]))
+        st.subheader('W 수준별 X의 단순기울기')
+        table(slopes)
+        st.caption('W가 1 증가하면 X의 기울기가 %.4f만큼 변합니다. 관찰 범위 밖의 예측에 주의하세요.'%m.params.iloc[-1])
+    else:
+        st.write(f'모형은 Y 변동의 {m.rsquared:.1%}를 설명합니다.')
+        for v,b,p in zip(xs,m.params.iloc[1:],m.pvalues.iloc[1:]):
+            st.text(f'{v}의 추정 기울기는 {b:.4f}이며 '+verdict(p))
+        if k==2:
+            st.caption('다른 변수를 고정한 기울기입니다. VIF가 높으면 설명변수 간 중복을 확인하세요.')
+    st.subheader('잔차와 예측값')
+    r = pd.DataFrame({'예측값':m.fittedvalues,'잔차':m.resid})
+    chart(alt.Chart(r).mark_circle(size=75,color=teal).encode(x=alt.X('예측값:Q',scale=alt.Scale(zero=False)),y='잔차:Q',tooltip=['예측값','잔차'])+alt.Chart(pd.DataFrame({'기준':[0]})).mark_rule(color='#e17c47').encode(y='기준:Q'))
+    st.caption('0선 주변에 곡선이나 깔때기 모양의 패턴이 있는지 확인하세요.')
+
+
+try:
+    run()
+except ValueError as e:
+    st.warning(str(e) if any('가'<=c<='힣' for c in str(e)) else '변수의 숫자 형식과 표본 수를 확인하세요.')
+except Exception:
+    st.error('계산할 수 없습니다. 열 이름, 결측, 집단별 표본 수와 변수 간 중복을 확인해 주세요.')
+st.divider()
+st.caption('교육용 분석 · 관찰 자료의 관계만으로 원인과 결과를 단정할 수 없습니다. 넓은 표는 좌우로 밀어 보세요.')

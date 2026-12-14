@@ -1,0 +1,8 @@
+streamlit>=1.52,<2
+pandas>=2.2.3,<3
+numpy>=2,<3
+statsmodels>=0.14.5,<0.16
+scipy>=1.14,<2
+openpyxl>=3.1.5
+xlrd>=2.0.1
+altair>=5.5,<7
