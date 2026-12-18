@@ -90,3 +90,56 @@ def moderation(d):
     slope = model.t_test(np.column_stack([np.zeros(3),np.ones(3),np.zeros(3),levels]))
     return model, pd.DataFrame({'수준':['−1 SD','평균','+1 SD'],'W':levels,
                                   '단순기울기':slope.effect,'p':slope.pvalue})
+
+from scipy import stats
+from statsmodels.stats.diagnostic import het_breuschpagan
+
+
+def bootstrap(d, draws=5000, seed=877):
+    """Resample complete rows [Y, X, M]. Solve centered normal equations in batches."""
+    n = len(d)
+    check(n >= 5, '부트스트랩에는 완전한 행이 최소 5개 필요합니다.')
+    check(n <= 20000, '부트스트랩은 2만 행 이하 자료에서 지원합니다.')
+    data = d.to_numpy(dtype=float)
+    rng = np.random.default_rng(seed)
+    results = []
+    batch = max(1, min(250, 100000 // n))
+    for offset in range(0, draws, batch):
+        z = data[rng.integers(n, size=(min(batch, draws-offset), n))]
+        z -= z.mean(axis=1, keepdims=True)
+        cov = z.transpose(0,2,1) @ z
+        xx, mm, xm = cov[:,1,1], cov[:,2,2], cov[:,1,2]
+        det = xx*mm - xm*xm
+        keep = det > 1e-12*xx*mm
+        with np.errstate(divide='ignore', invalid='ignore'):
+            ab = (xm/xx) * ((xx*cov[:,0,2]-xm*cov[:,0,1])/det)
+        results.extend(ab[keep & np.isfinite(ab)])
+    check(len(results) >= .95*draws, '추정 가능한 재표집이 95% 미만입니다. 표본 수와 변수의 중복을 확인하세요.')
+    return np.asarray(results)
+
+
+def diagnostics(series=None, model=None, groups=None, label='자료'):
+    rows = []
+    def add(test, stat, p):
+        if not np.isfinite(p):
+            rows.append([label,test,np.nan,np.nan,'판정 불가'])
+        else:
+            rows.append([label,test,stat,p,'가정 위반 의심' if p<.05 else '기각 근거 부족'])
+    vals = np.asarray(model.resid if model is not None else series, dtype=float)
+    if 3 <= len(vals) <= 5000 and np.ptp(vals)>0:
+        add('Shapiro-Wilk', *stats.shapiro(vals))
+    else:
+        rows.append([label,'Shapiro-Wilk',np.nan,np.nan,'변동 있는 3~5,000건 필요'])
+    if model is not None:
+        if np.ptp(np.asarray(model.resid)**2)>0:
+            lm,p,*_ = het_breuschpagan(model.resid,model.model.exog,robust=True)
+            add('Breusch-Pagan (Koenker)',lm,p)
+        else:
+            add('Breusch-Pagan (Koenker)',np.nan,np.nan)
+    if groups is not None:
+        spread = [np.abs(s-np.median(s)) for s in groups]
+        if any(np.ptp(s)>0 for s in spread):
+            add('Levene (중앙값)', *stats.levene(*groups,center='median'))
+        else:
+            add('Levene (중앙값)',np.nan,np.nan)
+    return pd.DataFrame(rows,columns=['대상','검정','통계량','p','판정'])
