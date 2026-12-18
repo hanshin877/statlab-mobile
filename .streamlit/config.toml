@@ -7,3 +7,6 @@ textColor="#132e40"
 gatherUsageStats=false
 [server]
 maxUploadSize=15
+
+[client]
+toolbarMode = "minimal"
