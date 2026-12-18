@@ -27,11 +27,11 @@ st.markdown("""<style>
 .banner{background:linear-gradient(115deg,#103149,#0b5e60);color:white;border-radius:20px;padding:24px 28px;display:flex;align-items:center;justify-content:space-between}
 .banner b{font-size:clamp(23px,4vw,34px);letter-spacing:-1px}
 .banner small{display:block;color:#89edce;letter-spacing:3px;font-weight:bold;margin-bottom:5px}
-.banner svg{width:28%;min-width:84px;max-width:170px}
+.banner svg{flex:none;width:28%;min-width:84px;max-width:170px}
 .cards{display:grid;grid-template-columns:repeat(3,1fr);gap:8px}
 .cards div{background:#edf6f4;padding:14px;border-radius:13px;color:#30605b;font-size:14px}
 .cards b{display:block;font-size:clamp(16px,3vw,26px);color:#103748;overflow-wrap:anywhere}
-</style><div class="banner"><div><small>STATLAB　 2.0</small><b>통계 실습실</b><br>분석부터 보고서까지</div>
+</style><div class="banner"><div><small>STATLAB　 2.0</small><b>통계 실습실</b><br>분석과 보고서</div>
 <svg viewBox="0 0 160 76"><path stroke="#ffffff35" d="M0 16H160M0 38H160M0 60H160"/>
 <path stroke="#6fe2c0" stroke-width="3" fill="none" d="M5 68L155 6"/>
 <path stroke="#fff" stroke-width="8" stroke-linecap="round" d="M16 52h0M41 61h0M58 35h0M83 43h0M98 20h0M126 29h0M143 9h0"/></svg></div>""",unsafe_allow_html=True)
