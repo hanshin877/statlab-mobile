@@ -143,3 +143,60 @@ def diagnostics(series=None, model=None, groups=None, label='자료'):
         else:
             add('Levene (중앙값)',np.nan,np.nan)
     return pd.DataFrame(rows,columns=['대상','검정','통계량','p','판정'])
+
+
+def correlations(frame, rank=False):
+    """Complete-case matrix, unadjusted two-sided tests and Holm p-values."""
+    from itertools import combinations
+    from statsmodels.stats.multitest import multipletests
+    d=frame.dropna().astype(float)
+    check(2 <= d.shape[1] <= 10,'비교할 숫자 열을 2~10개 선택하세요.')
+    check(len(d)>=3 and (d.nunique()>1).all(),'완전한 행이 3개 이상 필요합니다. 값이 일정한 열은 제외하세요.')
+    rows=[]
+    for u,v in combinations(d.columns,2):
+        r,p=(stats.spearmanr if rank else stats.pearsonr)(d[u],d[v])
+        rows.append([u,v,len(d),r,p])
+    pairs=pd.DataFrame(rows,columns=['변수 1','변수 2','n','상관계수','p'])
+    pairs['Holm 보정 p']=multipletests(pairs.p,method='holm')[1]
+    return pairs,d.corr(method='spearman' if rank else 'pearson')
+
+
+def contrast(x,y,paired=False):
+    """First minus second. Welch for independent groups, aligned differences for pairs."""
+    x,y=np.asarray(x,float),np.asarray(y,float)
+    n,m=len(x),len(y)
+    check(min(n,m)>=2 and (not paired or n==m),'집단마다 2개 이상 또는 완전한 측정 쌍 2개 이상 필요합니다.')
+    if paired:
+        diff=(x-y).mean()
+        se=(x-y).std(ddof=1)/np.sqrt(n)
+        df=n-1
+    else:
+        diff=x.mean()-y.mean()
+        u,v=x.var(ddof=1)/n,y.var(ddof=1)/m
+        se=np.sqrt(u+v)
+        check(se>0,'두 집단 모두 변동이 없어 검정할 수 없습니다.')
+        df=(u+v)**2/(u*u/(n-1)+v*v/(m-1))
+    check(se>0,'차이가 일정하여 t 검정을 계산할 수 없습니다.')
+    t=diff/se
+    radius=stats.t.ppf(.975,df)*se
+    return pd.DataFrame([{'평균 차이':diff,'표준오차':se,'t':t,'자유도':df,'p':2*stats.t.sf(abs(t),df),
+                          '95% 하한':diff-radius,'95% 상한':diff+radius}])
+
+
+def reliability(frame):
+    """Raw Cronbach alpha using sample variances; no implicit reverse coding."""
+    d=frame.dropna().astype(float)
+    n,k=d.shape
+    check(2<=k<=20 and n>=3,'문항 2~20개와 완전한 응답 3행 이상이 필요합니다.')
+    check((d.nunique()>1).all(),'응답이 모두 같은 문항은 제외하세요.')
+    total=d.sum(axis=1)
+    variances=d.var(ddof=1)
+    check(total.var()>0,'총점이 일정합니다. 역문항 코딩을 확인하세요.')
+    alpha=k/(k-1)*(1-variances.sum()/total.var())
+    details=[]
+    for col in d:
+        rest=total-d[col]
+        spread=rest.var()
+        reduced=(k-1)/(k-2)*(1-(variances.sum()-variances[col])/spread) if k>2 and spread>0 else np.nan
+        details.append([col,d[col].mean(),d[col].std(),d[col].corr(rest) if spread>0 else np.nan,reduced])
+    return alpha,pd.DataFrame(details,columns=['문항','평균','표준편차','수정 문항-총점 상관','제거 시 α'])
