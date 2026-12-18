@@ -17,8 +17,10 @@ def diagnostic(*frames):
         table('가정 검토',pd.concat(frames,ignore_index=True))
         st.caption('Shapiro-Wilk는 정규성, Levene과 Breusch-Pagan은 등분산성을 확인합니다. p가 0.05 미만이면 가정 위반을 의심합니다. 표본이 작으면 검정력이 낮습니다. 잔차 그래프와 연구 설계도 살펴보세요.')
         st.caption('표본의 독립성은 자료 수집 방법으로 판단합니다. 잔차 검정은 진단 참고용입니다.')
-    if (tables[-1][1]['p']<.05).any():
-        explain('가정 검토에서 p가 0.05 미만인 항목이 있습니다. 해당 검정과 그래프를 확인하고 일반 모형의 결과를 신중하게 해석하세요.')
+    checks = tables[-1][1]
+    for target, test, _, prob, _ in checks.loc[checks.p < .05].itertuples(index=False,name=None):
+        assumption = '정규성' if test == 'Shapiro-Wilk' else '등분산성'
+        explain(f'{target} · {assumption} 가정 위반이 의심됩니다. {test} 검정에서 {ptext(prob)}입니다. 분포와 이상값을 확인하세요.')
 
 
 from html import escape
@@ -26,6 +28,8 @@ from io import BytesIO
 
 st.set_page_config(page_title='StatLab 3.0 · 통계 실습실',page_icon='📊',layout='wide')
 names=['기초통계','단순회귀','다중회귀','일원분산분석','이원분산분석','매개효과','조절효과','피어슨 상관분석','스피어만 상관분석','독립표본 t검정','대응표본 t검정','신뢰도 분석']
+groups=['','회귀','회귀','분산분석','분산분석','','','상관','상관','평균 비교','평균 비교','']
+methods=[f'{g}  ·  {n}' if g else n for g,n in zip(groups,names)]
 questions=['분포와 빈도를 알고 싶어요','X 하나로 Y를 예측하고 싶어요','여러 변수를 함께 고려해 예측하고 싶어요','여러 집단의 평균을 비교하고 싶어요','두 요인의 상호작용을 살펴보고 싶어요','X와 Y의 관계를 M이 매개하나요?','W에 따라 X의 기울기가 달라지나요?','숫자 변수 사이의 직선 관계를 보고 싶어요','순위가 함께 변하는지 확인하고 싶어요','서로 다른 두 집단의 평균을 비교하고 싶어요','같은 사람의 사전·사후 값을 비교하고 싶어요','설문 문항의 내적 일관성을 알고 싶어요']
 ss=st.session_state
 ss.setdefault('screen','홈')
@@ -34,9 +38,9 @@ def go(target,idx=None):
     ss.screen=target
     if idx is not None:
         ss.chosen=idx
-        ss.method=names[idx]
+        ss.method=methods[idx]
 def switch():
-    ss.chosen=names.index(ss.method)
+    ss.chosen=methods.index(ss.method)
 def choose():
     go('분석',questions.index(ss.goal))
 def reset_data():
@@ -117,6 +121,21 @@ h2,h3{letter-spacing:-.7px!important}
 .cards div{background:white;border:1px solid #dae5ee;padding:14px;border-radius:13px;color:#44647a;font-size:14px}
 .cards b{display:block;font-size:clamp(16px,3vw,26px);color:#006e61;overflow-wrap:anywhere}
 [data-testid=stExpander], [data-testid=stForm]{background:white;border-radius:14px}
+[data-testid=stMain]{scroll-padding-bottom:calc(112px + env(safe-area-inset-bottom))}
+.block-container{padding-bottom:calc(128px + env(safe-area-inset-bottom))!important}
+.takeaway{background:#e3f6f1;color:#11483f;border-left:4px solid #008876;border-radius:10px;padding:13px 16px;line-height:1.6;overflow-wrap:anywhere;word-break:keep-all}
+.takeaway b{display:block;color:#006659;font-size:13px;margin-bottom:3px}
+@media(min-width:950px){
+.st-key-grid button p:after{display:block;margin-top:6px;color:#007368;font-weight:550}
+.st-key-tool0 button p:after{content:"어디에 값이 몰려 있나요?"}
+.st-key-tool1 button p:after{content:"무엇이 점수를 예측하나요?"}
+.st-key-tool3 button p:after{content:"집단별 평균이 다른가요?"}
+.st-key-tool7 button p:after{content:"두 값이 함께 변하나요?"}
+.st-key-tool9 button p:after{content:"전후 차이가 있나요?"}
+.st-key-tool11 button p:after{content:"문항들이 일관적인가요?"}
+.st-key-tool5 button p:after{content:"어떤 경로로 연결되나요?"}
+.st-key-tool6 button p:after{content:"조건별로 기울기가 다른가요?"}
+}
 @media(max-width:735px){
 .block-container{padding:3rem 14px 8rem}
 .hero{padding:16px 16px}.hero svg{width:32%;opacity:.9}.hero label{font-size:10px}.hero div{font-size:12px;max-width:75%}.hero strong{font-size:21px}
@@ -158,6 +177,11 @@ if page=='데이터':
     st.file_uploader('엑셀 첫 시트 또는 CSV · 15MB 이하',type=['xlsx','xls','csv'],key='upload',on_change=upload_data)
     if ss.get('data_error'): st.error(ss.data_error)
     info()
+    st.subheader('변수 확인')
+    st.caption('숫자형은 평균과 회귀에 사용할 수 있어요. 숫자로 입력한 반 번호 등은 집단을 구분하는 용도로 선택하세요.')
+    st.dataframe(pd.DataFrame({'열 이름':cols,'유형':['숫자' if c in num else '날짜' if pd.api.types.is_datetime64_any_dtype(df[c]) else '범주·문자' for c in cols],'결측':df.isna().sum().values}),hide_index=True,width='stretch',height=min(250,38+35*len(cols)))
+    st.subheader('자료 미리보기')
+    st.caption('열이 많으면 표를 좌우로 밀어 보세요 →')
     st.dataframe(df.head(20),hide_index=True,width='stretch')
     st.caption('처음 20행을 표시합니다. 첫 행은 열 이름, 각 행은 한 사람 또는 관측 한 건입니다.')
     st.button('이 자료로 분석하기',type='primary',on_click=go,args=('분석',),width='stretch')
@@ -184,8 +208,8 @@ if page=='도움말':
 if page=='보고서' and 'last' in ss:
     dataset,df=ss.report_source
 if page=='분석':
-    if 'method' not in ss: ss.method=names[ss.chosen]
-    k=names.index(st.selectbox('분석 방법',names,key='method',on_change=switch))
+    if 'method' not in ss: ss.method=methods[ss.chosen]
+    k=methods.index(st.selectbox('분석 방법',methods,key='method',on_change=switch))
     if k==11 and 'dataset' not in ss:
         rng=np.random.default_rng(314)
         values=3+rng.normal(0,1,(36,1))+rng.normal(0,.85,(36,5))
@@ -202,7 +226,12 @@ if page=='분석':
     ss.pop('last',None)
 
 
+def start_result():
+    global summary_box
+    summary_box = st.empty()
+
 def cards(*pairs):
+    start_result()
     notes.append('    /    '.join(f'{k} {v}' for k,v in pairs))
     st.markdown('<section class="cards">'+''.join(f'<div>{k}<b>{v}</b></div>' for k,v in pairs)+'</section>',unsafe_allow_html=True)
 
@@ -214,7 +243,18 @@ def table(name,data):
         t[col] = t[col].map(lambda x: '—' if pd.isna(x) else
                             ('<0.000001' if col in ('p','Holm 보정 p') and x<1e-6 else
                              (f'{x:.6f}' if col in ('p','Holm 보정 p') else f'{x:.4f}')))
-    st.dataframe(t,hide_index=True,width='stretch',height='content' if len(t)<10 else 355)
+    def display(frame):
+        st.dataframe(frame,hide_index=True,width='stretch',height='content' if len(frame)<10 else 355)
+    if name=='회귀계수':
+        st.subheader('회귀계수')
+        display(t[['항','B','p']])
+        with st.expander('전체 계수표 보기 · 표준오차, 95% 신뢰구간, VIF'):
+            st.caption('표를 좌우로 밀어 모든 열을 확인하세요 →')
+            display(t)
+    else:
+        if len(t.columns)>3:
+            st.caption('표를 좌우로 밀어 모든 열을 확인하세요 →')
+        display(t)
 
 
 def pick(label,options,default,i=0):
@@ -223,7 +263,7 @@ def pick(label,options,default,i=0):
 
 def chart(label,c):
     figures.append((label,c))
-    st.altair_chart(c.properties(height=255).configure_axis(gridColor='#e4edee'),width='stretch')
+    st.altair_chart(c.properties(padding={"left":6,"right":14,"top":6,"bottom":6},height=max(255,22*len(c.data)) if label=='수정 문항-총점 상관' else 255).configure_axis(gridColor='#e4edee',titleLimit=165,labelLimit=95),width='stretch')
 
 
 def verdict(p):
@@ -235,6 +275,7 @@ def ptext(p):
 
 
 def interpret(easy,academic):
+    summary_box.markdown('<div class="takeaway"><b>핵심 결과</b>'+escape(easy)+'</div>',unsafe_allow_html=True)
     st.subheader('결과 해석')
     first,second=st.tabs(['쉬운 해석','논문용 예시'])
     first.text(easy)
@@ -273,9 +314,10 @@ def additional_analysis():
             coef,items=a.reliability(d)
             if 'dataset' not in ss: notes.insert(0,'계산 연습용 모의 설문 · 36명, 5점 척도, 난수 시드 314. 실제 설문 응답이 아닙니다.')
             cards(('유효 응답',len(d)),('문항 수',len(selected)),('α',f'{coef:.4f}'))
-            chart('수정 문항-총점 상관',alt.Chart(items).mark_bar(color=teal).encode(x=alt.X('수정 문항-총점 상관:Q',scale=alt.Scale(domain=[-1,1])),y='문항:N',tooltip=['문항','수정 문항-총점 상관']))
+            st.subheader('수정 문항-총점 상관')
+            chart('수정 문항-총점 상관',alt.Chart(items).mark_bar(color=teal).encode(x=alt.X('수정 문항-총점 상관:Q',title=None,axis=alt.Axis(tickCount=5,labelFlush=True),scale=alt.Scale(domain=[-1,1])),y=alt.Y('문항:N',title=None,axis=alt.Axis(labelLimit=95)),tooltip=['문항','수정 문항-총점 상관']))
             table('문항별 분석',items)
-            interpret('α는 여러 문항이 얼마나 일관되게 움직이는지 요약합니다. '+('음수이므로 역문항과 코딩을 확인하세요.' if coef<0 else '높은 값만으로 같은 개념을 측정한다고 결론 내릴 수 없습니다.'),
+            interpret(f'{len(selected)}개 문항의 내적 일관성은 α = {coef:.3f}입니다. '+('음수이므로 역문항과 코딩을 확인하세요.' if coef<0 else '높은 값만으로 같은 개념을 측정한다고 결론 내릴 수 없습니다.'),
                       f'완전 응답 {len(d)}건을 대상으로 {len(selected)}개 문항의 내적 일관성을 분석한 결과, 비표준화 Cronbach α는 {coef:.4f}였다.')
             if len(selected)==2: st.caption('문항이 두 개면 하나를 제거한 뒤 α를 계산할 수 없습니다.')
             return
@@ -363,6 +405,7 @@ def run():
             explain(f'{v}의 중앙값은 {s.median():.3f}이고 가운데 50%의 값은 {s.quantile(.25):.3f}에서 {s.quantile(.75):.3f} 사이에 있습니다.')
             diagnostic(a.diagnostics(series=s,label=v))
         else:
+            start_result()
             st.caption(f'유효 {len(s)}개 · 결측 {df[v].isna().sum()}개')
         freq = s.astype(str).value_counts().rename_axis('값').reset_index(name='빈도')
         freq['비율(%)'] = freq['빈도']/len(s)*100
@@ -377,7 +420,7 @@ def run():
             interpret(f'{v}의 평균은 {s.mean():.3f}이고 가장 작은 값과 큰 값의 차이는 {s.max()-s.min():.3f}입니다.',
                       f'{v}의 기술통계는 N = {len(s)}, M = {s.mean():.3f}{sdtext}, 중앙값 = {s.median():.3f}이었다.')
         else:
-            interpret('비율은 빈칸을 제외한 응답 중 각 범주가 차지한 몫입니다.',f'{v}의 유효 응답 {len(s)}건에서 총 {len(freq)}개 범주가 관찰되었다.')
+            interpret(f'가장 자주 나타난 값 중 하나는 {freq.iloc[0,0]}입니다. 유효 응답의 {freq.iloc[0,2]:.1f}%입니다.',f'{v}의 유효 응답 {len(s)}건에서 총 {len(freq)}개 범주가 관찰되었다.')
         return
     a.check(num,'숫자형 열이 없습니다. 단위나 문자를 제거하세요.')
     y = pick('결과변수 Y',num,['','score','score','anova_score','anova_score','med_y','mod_y'][k])
@@ -407,6 +450,7 @@ def run():
     a.check(d[y].nunique()>1,'결과변수에 서로 다른 값이 두 개 이상 필요합니다.')
     if k in [3,4]:
         g,t = a.anova(d,k==4)
+        start_result()
         st.subheader('집단별 평균')
         chart('평균 비교' if k==3 else '상호작용',alt.Chart(g).mark_line(point=True).encode(x='A:N',y=alt.Y('mean:Q',title=y,scale=alt.Scale(zero=False)),color='B:N',tooltip=['A','B','mean']) if k==4 else alt.Chart(g).mark_bar(color=teal).encode(x='A:N',y=alt.Y('mean:Q',title=y),tooltip=['A','mean']))
         table('집단별 평균',g.rename(columns={'size':'n','mean':'평균','std':'표준편차'}))
@@ -490,11 +534,13 @@ def run():
         interpret('조절변수의 값에 따라 X의 기울기가 달라지는지 살펴봅니다. 상호작용은 '+verdict(m.pvalues.iloc[-1]),
                   f'{y}에 대한 {xs[0]}과 {xs[1]}의 상호작용항은 B = {m.params.iloc[-1]:.4f}, t({m.df_resid:.0f}) = {m.tvalues.iloc[-1]:.3f}, {ptext(m.pvalues.iloc[-1])}였다.')
     else:
-        interpret(f'이 모형은 관찰된 {y}의 변동 중 {m.rsquared:.1%}를 설명합니다. 새 자료의 예측 정확도는 별도로 확인해야 합니다.',
+        subject = f'{xs[0]}의 기울기는 ' if k==1 else '전체 모형은 '
+        interpret(f'이 모형은 {y} 변동의 {m.rsquared:.1%}를 설명합니다. '+subject+verdict(m.f_pvalue),
                   f'{", ".join(xs)}을 설명변수로 사용한 {y}의 {names[k]} 모형에서 F({m.df_model:.0f}, {m.df_resid:.0f}) = {m.fvalue:.3f}, {ptext(m.f_pvalue)}, R² = {m.rsquared:.4f}, 수정 R² = {m.rsquared_adj:.4f}였다.')
     st.subheader('잔차와 예측값')
+    st.caption('세로축은 실제값에서 예측값을 뺀 잔차입니다. 주황색 선은 잔차 0을 나타냅니다.')
     r = pd.DataFrame({'예측값':m.fittedvalues,'잔차':m.resid})
-    chart('잔차와 예측값',alt.Chart(r).mark_circle(size=75,color=teal).encode(x=alt.X('예측값:Q',scale=alt.Scale(zero=False)),y='잔차:Q',tooltip=['예측값','잔차'])+alt.Chart(pd.DataFrame({'기준':[0]})).mark_rule(color='#e17c47').encode(y='기준:Q'))
+    chart('잔차와 예측값',alt.Chart(r).mark_circle(size=75,color=teal).encode(x=alt.X('예측값:Q',axis=alt.Axis(tickCount=5,labelFlush=True),scale=alt.Scale(zero=False)),y=alt.Y('잔차:Q',title=None),tooltip=['예측값','잔차'])+alt.Chart(pd.DataFrame({'기준':[0]})).mark_rule(color='#e17c47').encode(y=alt.Y('기준:Q',title=None)))
     diagnostic(a.diagnostics(model=m,label='회귀 잔차'))
     st.caption('0선 주변에 곡선이나 깔때기 모양의 패턴이 있는지 확인하세요.')
 
